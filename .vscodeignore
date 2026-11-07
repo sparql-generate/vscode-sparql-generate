@@ -1,0 +1,18 @@
+# What does NOT go into the .vsix. `npx @vscode/vsce ls` shows what remains:
+# out/, the grammar, the snippets, the language configuration, resources/,
+# and the landing documentation — nothing that serves to produce them.
+.vscode/**
+.vscode-test/**
+.github/**
+.gitignore
+src/**
+test/**
+releases/**
+tsconfig.json
+syntaxes/generate.js
+syntaxes/highlight-pkg.js
+PUBLISHING.md
+DEVELOPMENT.md
+**/*.map
+**/*.ts
+node_modules/**

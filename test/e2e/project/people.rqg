@@ -1,0 +1,17 @@
+# The extension's end-to-end test: a document of the documentset
+# (sparql-generate-conf.json) and the default graph (dataset/default.ttl).
+PREFIX fun: <http://w3id.org/sparql-generate/fn/>
+PREFIX iter: <http://w3id.org/sparql-generate/iter/>
+PREFIX ex: <http://example.org/ns#>
+
+GENERATE {
+  <http://example.org/person/{?id}> a ex:Person ;
+    ex:name "{?name}"@en ;
+    ex:city <http://example.org/city/{?city}> ;
+    ex:region ?region .
+}
+SOURCE <http://example.org/people.json> AS ?source
+ITERATOR iter:JSONPath(?source, "$[*]", "$.id", "$.name", "$.city") AS ?person ?id ?name ?city
+WHERE {
+  OPTIONAL { ?c ex:region ?region . FILTER(?c = IRI(CONCAT("http://example.org/city/", ?city))) }
+}

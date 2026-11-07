@@ -1,0 +1,270 @@
+{
+	"name": "sparql-generate",
+	"displayName": "SPARQL-Generate",
+	"description": "SPARQL-Generate (.rqg): highlighting, snippets, and running queries with the engine — RDF or text generated from RDF and from CSV, JSON, XML, HTML… documents.",
+	"license": "Apache-2.0",
+	"publisher": "MaximeLefrancois",
+	"author": "Maxime Lefrançois",
+	"version": "0.1.0",
+	"preview": true,
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/sparql-generate/vscode-sparql-generate.git"
+	},
+	"homepage": "https://ci.mines-stetienne.fr/sparql-generate/",
+	"bugs": {
+		"url": "https://github.com/sparql-generate/vscode-sparql-generate/issues"
+	},
+	"qna": false,
+	"keywords": [
+		"sparql-generate",
+		"sparql",
+		"rdf",
+		"knowledge graph",
+		"linked data",
+		"rml",
+		"template",
+		"csv",
+		"json"
+	],
+	"engines": {
+		"vscode": "^1.75.0"
+	},
+	"categories": [
+		"Programming Languages",
+		"Snippets",
+		"Data Science"
+	],
+	"main": "./out/extension.js",
+	"activationEvents": [
+		"onLanguage:sparql-generate"
+	],
+	"contributes": {
+		"languages": [
+			{
+				"id": "sparql-generate",
+				"aliases": [
+					"SPARQL-Generate",
+					"sparql-generate",
+					"rqg"
+				],
+				"extensions": [
+					".rqg"
+				],
+				"mimetypes": [
+					"application/vnd.sparql-generate"
+				],
+				"configuration": "./language-configuration.json"
+			}
+		],
+		"grammars": [
+			{
+				"language": "sparql-generate",
+				"scopeName": "source.sparql-generate",
+				"path": "./syntaxes/sparql-generate.tmLanguage.json"
+			}
+		],
+		"snippets": [
+			{
+				"language": "sparql-generate",
+				"path": "./snippets/sparql-generate.json"
+			}
+		],
+		"commands": [
+			{
+				"command": "sparqlGenerate.runQuery",
+				"title": "Run Query",
+				"category": "SPARQL-Generate",
+				"icon": "$(play)"
+			},
+			{
+				"command": "sparqlGenerate.checkSyntax",
+				"title": "Check Syntax",
+				"category": "SPARQL-Generate",
+				"icon": "$(check)"
+			},
+			{
+				"command": "sparqlGenerate.stop",
+				"title": "Stop the Running Query",
+				"category": "SPARQL-Generate",
+				"icon": "$(debug-stop)"
+			},
+			{
+				"command": "sparqlGenerate.downloadEngine",
+				"title": "Download the Java Engine",
+				"category": "SPARQL-Generate",
+				"icon": "$(cloud-download)"
+			},
+			{
+				"command": "sparqlGenerate.openConfiguration",
+				"title": "Open the Project Configuration (sparql-generate-conf.json)",
+				"category": "SPARQL-Generate"
+			},
+			{
+				"command": "sparqlGenerate.showLog",
+				"title": "Show Log",
+				"category": "SPARQL-Generate"
+			},
+			{
+				"command": "sparqlGenerate.openDocumentation",
+				"title": "Open the Language Documentation",
+				"category": "SPARQL-Generate"
+			}
+		],
+		"keybindings": [
+			{
+				"command": "sparqlGenerate.runQuery",
+				"key": "ctrl+alt+enter",
+				"mac": "cmd+alt+enter",
+				"when": "editorTextFocus && editorLangId == sparql-generate"
+			}
+		],
+		"menus": {
+			"commandPalette": [
+				{
+					"command": "sparqlGenerate.runQuery",
+					"when": "editorLangId == sparql-generate"
+				},
+				{
+					"command": "sparqlGenerate.checkSyntax",
+					"when": "editorLangId == sparql-generate"
+				},
+				{
+					"command": "sparqlGenerate.openConfiguration",
+					"when": "editorLangId == sparql-generate"
+				}
+			],
+			"editor/title/run": [
+				{
+					"command": "sparqlGenerate.runQuery",
+					"when": "editorLangId == sparql-generate",
+					"group": "navigation@1"
+				}
+			],
+			"editor/context": [
+				{
+					"command": "sparqlGenerate.runQuery",
+					"when": "editorLangId == sparql-generate",
+					"group": "sparqlGenerate@1"
+				},
+				{
+					"command": "sparqlGenerate.checkSyntax",
+					"when": "editorLangId == sparql-generate",
+					"group": "sparqlGenerate@2"
+				}
+			],
+			"explorer/context": [
+				{
+					"command": "sparqlGenerate.runQuery",
+					"when": "resourceExtname == .rqg",
+					"group": "sparqlGenerate@1"
+				}
+			]
+		},
+		"configuration": {
+			"title": "SPARQL-Generate",
+			"properties": {
+				"sparqlGenerate.backend": {
+					"type": "string",
+					"enum": [
+						"java",
+						"python"
+					],
+					"enumDescriptions": [
+						"The reference engine: the Java command-line JAR of SPARQL-Generate.",
+						"EXPERIMENTAL: pysparql-generate, the Python implementation compiled to DuckDB (`sparql-generate-py`). Not every query runs on it yet."
+					],
+					"default": "java",
+					"scope": "resource",
+					"markdownDescription": "The engine that runs the queries."
+				},
+				"sparqlGenerate.java.jar": {
+					"type": "string",
+					"default": "",
+					"scope": "machine-overridable",
+					"markdownDescription": "Path of a SPARQL-Generate command-line JAR (`sparql-generate-<version>.jar`). **Empty** = the one this extension downloads from the [GitHub releases](https://github.com/sparql-generate/sparql-generate/releases) on first use. `${workspaceFolder}` and `~` are expanded."
+				},
+				"sparqlGenerate.java.engineVersion": {
+					"type": "string",
+					"default": "latest",
+					"pattern": "^(latest|\\d+\\.\\d+\\.\\d+)$",
+					"scope": "machine-overridable",
+					"markdownDescription": "The release of the engine to download when `#sparqlGenerate.java.jar#` is empty: `latest`, or a version such as `2.1.0`. With `latest`, the newest JAR already downloaded is used; run **SPARQL-Generate: Download the Java Engine** to fetch a newer release."
+				},
+				"sparqlGenerate.java.path": {
+					"type": "string",
+					"default": "",
+					"scope": "machine-overridable",
+					"markdownDescription": "The `java` executable, or a JDK home, to run the engine with. **Empty** = the first Java recent enough for the engine among `JAVA_HOME`, the `PATH` and the usual installation directories. SPARQL-Generate 2.2 and later need **Java 17** or later; the extension reads the version a JAR needs from its classes."
+				},
+				"sparqlGenerate.python.command": {
+					"type": "string",
+					"default": "sparql-generate-py",
+					"scope": "machine-overridable",
+					"markdownDescription": "EXPERIMENTAL. The command of pysparql-generate, used when `#sparqlGenerate.backend#` is `python`: a name on the `PATH` or a path, for instance `~/.venvs/sparql-generate/bin/sparql-generate-py`."
+				},
+				"sparqlGenerate.logLevel": {
+					"type": "string",
+					"enum": [
+						"TRACE",
+						"DEBUG",
+						"INFO",
+						"WARN",
+						"ERROR",
+						"OFF"
+					],
+					"default": "WARN",
+					"scope": "resource",
+					"markdownDescription": "Log level of the engine (`-l`), shown in the **SPARQL-Generate** output channel. Not passed when `sparql-generate-conf.json` sets its own level (`loglevel` or `log`). DEBUG and TRACE are very verbose: not for timing a query."
+				},
+				"sparqlGenerate.extraArguments": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"default": [],
+					"scope": "resource",
+					"markdownDescription": "More arguments for the engine, appended as they are — for instance `[\"-Bname=\\\"Alice\\\"\"]` to bind `?name`, or `[\"-fo\", \"NT\"]` for N-Triples."
+				},
+				"sparqlGenerate.saveBeforeRun": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"markdownDescription": "Save the query before running it: the engine reads the file on disk, in its directory, with its configuration."
+				},
+				"sparqlGenerate.checkSyntaxOnSave": {
+					"type": "boolean",
+					"default": false,
+					"scope": "resource",
+					"markdownDescription": "Check the syntax with the engine (`-x`) each time a query is saved, and show the error at its line. Starts a JVM each time."
+				},
+				"sparqlGenerate.codeLens": {
+					"type": "boolean",
+					"default": true,
+					"scope": "resource",
+					"markdownDescription": "Show **Run Query** and **Check Syntax** above the query form (`GENERATE`, `TEMPLATE`, `SELECT`…)."
+				}
+			}
+		}
+	},
+	"scripts": {
+		"compile": "tsc -p ./",
+		"watch": "tsc -watch -p ./",
+		"lint": "tsc -p ./ --noEmit",
+		"generate": "node syntaxes/generate.js",
+		"test": "npm run compile && node test/unit.js && node test/contributes.js && node test/grammar.js",
+		"test:e2e": "npm run compile && node test/e2e/run.js",
+		"package": "mkdir -p releases && npx --yes @vscode/vsce package --no-dependencies --out releases/",
+		"publish": "npx --yes @vscode/vsce publish",
+		"publish:ovsx": "npx --yes ovsx publish",
+		"vscode:prepublish": "npm run compile && node test/unit.js && node test/contributes.js && node test/grammar.js"
+	},
+	"devDependencies": {
+		"@types/node": "^20.0.0",
+		"@types/vscode": "~1.75.0",
+		"@vscode/test-electron": "^2.4.1",
+		"typescript": "^5.4.0",
+		"vscode-oniguruma": "^2.0.1",
+		"vscode-textmate": "^9.2.0"
+	}
+}

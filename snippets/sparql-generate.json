@@ -1,0 +1,239 @@
+{
+	"Prefixes of the SPARQL-Generate libraries": {
+		"prefix": [
+			"prefixes",
+			"fun",
+			"iter"
+		],
+		"description": "PREFIX declarations for the function (fun:) and iterator (iter:) libraries, and xsd:",
+		"body": [
+			"PREFIX fun: <http://w3id.org/sparql-generate/fn/>",
+			"PREFIX iter: <http://w3id.org/sparql-generate/iter/>",
+			"PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>",
+			"$0"
+		]
+	},
+	"GENERATE from a JSON document": {
+		"prefix": [
+			"generate-json",
+			"json"
+		],
+		"description": "GENERATE RDF from a JSON document, one solution per element of an array",
+		"body": [
+			"PREFIX fun: <http://w3id.org/sparql-generate/fn/>",
+			"PREFIX iter: <http://w3id.org/sparql-generate/iter/>",
+			"PREFIX ex: <${1:http://example.org/}>",
+			"",
+			"GENERATE {",
+			"\t<${2:item}/{ ?${3:id} }> a ex:${4:Item} ;",
+			"\t\tex:label \"{ ?${5:label} }\" .",
+			"}",
+			"SOURCE <${6:data.json}> AS ?source",
+			"ITERATOR iter:JSONPath(?source, \"${7:\\$[*]}\") AS ?item",
+			"WHERE {",
+			"\tBIND (fun:JSONPath(?item, \"\\$.${3}\") AS ?${3})",
+			"\tBIND (fun:JSONPath(?item, \"\\$.${5}\") AS ?${5})",
+			"}",
+			"$0"
+		]
+	},
+	"GENERATE from a CSV document": {
+		"prefix": [
+			"generate-csv",
+			"csv"
+		],
+		"description": "GENERATE RDF from a CSV document, one solution per row, one variable per column",
+		"body": [
+			"PREFIX iter: <http://w3id.org/sparql-generate/iter/>",
+			"PREFIX ex: <${1:http://example.org/}>",
+			"",
+			"GENERATE {",
+			"\t<${2:row}/{ ?${3:id} }> a ex:${4:Row} ;",
+			"\t\tex:${5:name} \"{ ?${5} }\" .",
+			"}",
+			"ITERATOR iter:CSV(<${6:data.csv}>, \"${3}\", \"${5}\") AS ?${3} ?${5}",
+			"$0"
+		]
+	},
+	"GENERATE": {
+		"prefix": [
+			"generate"
+		],
+		"description": "A GENERATE query: a template of triples, binding clauses, a WHERE clause",
+		"body": [
+			"GENERATE {",
+			"\t${1:?s} ${2:?p} ${3:?o} .",
+			"}",
+			"WHERE {",
+			"\t$0",
+			"}"
+		]
+	},
+	"Named GENERATE query": {
+		"prefix": [
+			"generate-named"
+		],
+		"description": "A named GENERATE query with parameters, to be called as GENERATE <iri>(args)",
+		"body": [
+			"GENERATE <${1:http://example.org/query}> (?${2:param}) {",
+			"\t$0",
+			"}",
+			"WHERE {",
+			"}"
+		]
+	},
+	"Sub-GENERATE": {
+		"prefix": [
+			"subgenerate"
+		],
+		"description": "A GENERATE sub-query inside a GENERATE clause, ending with a dot",
+		"body": [
+			"GENERATE {",
+			"\t$0",
+			"}",
+			"ITERATOR ${1:iter:Split}(${2:?list}, \"${3:,}\") AS ?${4:item}",
+			"."
+		]
+	},
+	"Call a named GENERATE query": {
+		"prefix": [
+			"generate-call"
+		],
+		"description": "GENERATE <iri>(args) . — call a named query",
+		"body": [
+			"GENERATE <${1:http://example.org/query}>(${2:?arg}) ."
+		]
+	},
+	"TEMPLATE": {
+		"prefix": [
+			"template"
+		],
+		"description": "A TEMPLATE query: generate text, with a separator between solutions",
+		"body": [
+			"TEMPLATE {",
+			"\t\"${1:{ ?name \\}}\"",
+			"\t; separator = \"${2:\\n}\"",
+			"}",
+			"WHERE {",
+			"\t$0",
+			"}"
+		]
+	},
+	"TEMPLATE with BEFORE and AFTER": {
+		"prefix": [
+			"template-before-after"
+		],
+		"description": "A TEMPLATE query with text before, between and after the solutions",
+		"body": [
+			"TEMPLATE {",
+			"\tbefore = \"${1:[}\" ;",
+			"\t\"${2:{ ?x \\}}\"",
+			"\t; separator = \"${3:, }\"",
+			"\t; after = \"${4:]}\"",
+			"}",
+			"WHERE {",
+			"\t$0",
+			"}"
+		]
+	},
+	"BOX": {
+		"prefix": [
+			"box"
+		],
+		"description": "BOX { … } — indent the text generated inside",
+		"body": [
+			"BOX {",
+			"\t$0",
+			"}"
+		]
+	},
+	"FORMAT": {
+		"prefix": [
+			"format"
+		],
+		"description": "FORMAT { \"pattern\" args } — format text, like printf",
+		"body": [
+			"FORMAT { \"${1:%s}\" ${2:?x} }"
+		]
+	},
+	"GROUP": {
+		"prefix": [
+			"group-template"
+		],
+		"description": "GROUP { … ; SEPARATOR = \", \" } — aggregate text over the solutions",
+		"body": [
+			"GROUP ${1:DISTINCT }{",
+			"\t${2:?x}",
+			"\t; SEPARATOR = \"${3:, }\"",
+			"}"
+		]
+	},
+	"ITERATOR": {
+		"prefix": [
+			"iterator"
+		],
+		"description": "ITERATOR iter:X(args) AS ?vars — one solution per value the iterator yields",
+		"body": [
+			"ITERATOR iter:${1|JSONPath,CSV,CSVHeaders,XPath,CSSPath,Split,regex,for,JSONSurfer,JSONListKeys,GeoJSON,CBOR,call-select,HTTPGet,SQL|}(${2:?source}, \"${3}\") AS ?${4:item}"
+		]
+	},
+	"SOURCE": {
+		"prefix": [
+			"source"
+		],
+		"description": "SOURCE <iri> AS ?var — bind a document",
+		"body": [
+			"SOURCE <${1:data.json}> AS ?${2:source}"
+		]
+	},
+	"SOURCE … ACCEPT": {
+		"prefix": [
+			"source-accept"
+		],
+		"description": "SOURCE <iri> ACCEPT <media type> AS ?var — bind a document, asking for a media type",
+		"body": [
+			"SOURCE <${1:http://example.org/data}> ACCEPT <http://www.iana.org/assignments/media-types/${2:application/json}> AS ?${3:source}"
+		]
+	},
+	"FUNCTION": {
+		"prefix": [
+			"function"
+		],
+		"description": "FUNCTION <iri>(?params) { expression } — a named function",
+		"body": [
+			"FUNCTION <${1:http://example.org/fn}> (?${2:x}) {",
+			"\t${3:CONCAT(\"Hello \", ?${2})}",
+			"}"
+		]
+	},
+	"Named SELECT": {
+		"prefix": [
+			"select-named"
+		],
+		"description": "A named SELECT query with parameters, to call with iter:call-select",
+		"body": [
+			"SELECT <${1:http://example.org/select}> (?${2:param}) ${3:?x}",
+			"WHERE {",
+			"\t$0",
+			"}"
+		]
+	},
+	"Expression node": {
+		"prefix": [
+			"xexpr"
+		],
+		"description": "?{ expression } — the value of an expression as a node",
+		"body": [
+			"?{ ${1:expression} }"
+		]
+	},
+	"LIST": {
+		"prefix": [
+			"list"
+		],
+		"description": "LIST( ?var ) — an RDF list of the values of ?var",
+		"body": [
+			"LIST( ?${1:x} )"
+		]
+	}
+}

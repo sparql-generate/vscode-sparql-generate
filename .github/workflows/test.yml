@@ -1,0 +1,26 @@
+# npm test on every push and pull request; the end-to-end suite in a real
+# VS Code (downloaded by @vscode/test-electron, under xvfb) with the engine
+# the extension downloads itself from the latest release.
+name: Test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci
+      - run: npm test
+      - name: End-to-end (a real VS Code)
+        run: xvfb-run -a npm run test:e2e

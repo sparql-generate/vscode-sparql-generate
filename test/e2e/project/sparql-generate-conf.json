@@ -1,0 +1,10 @@
+{
+  "query": "people.rqg",
+  "documentset": [
+    {
+      "uri": "http://example.org/people.json",
+      "path": "documentset/people.json",
+      "mediatype": "application/json"
+    }
+  ]
+}

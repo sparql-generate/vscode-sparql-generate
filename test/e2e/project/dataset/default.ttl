@@ -1,0 +1,2 @@
+@prefix ex: <http://example.org/ns#> .
+<http://example.org/city/Lyon> ex:region "Auvergne-Rhône-Alpes" .

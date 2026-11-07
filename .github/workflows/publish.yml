@@ -1,0 +1,150 @@
+# Publish the extension to the Visual Studio Marketplace and to Open VSX.
+#
+# Trigger: pushing a `v*` tag whose number matches `package.json`. Nothing is
+# published on a push to a branch — a release is a deliberate act.
+#
+#     npm version minor      # bumps package.json and creates the tag
+#     git push --follow-tags
+#
+# Or run it by hand from the Actions tab: `publish: false` (the default) only
+# builds and attaches the .vsix, which is how you rehearse the pipeline
+# without publishing anything.
+#
+# Secrets to set in the repository (Settings -> Secrets and variables ->
+# Actions). Each is optional: a missing one skips its marketplace, so you can
+# publish to one of them alone.
+#
+#   VSCE_PAT   Visual Studio Marketplace. An Azure DevOps personal access
+#              token: dev.azure.com -> User settings -> Personal access tokens
+#              -> New token, Organization = "All accessible organizations"
+#              (a token scoped to a single organisation is rejected with an
+#              unhelpful 401), Scopes = Custom defined -> Marketplace -> Manage.
+#   OVSX_PAT   Open VSX. open-vsx.org -> log in with GitHub, sign the publisher
+#              agreement once, then Settings -> Access Tokens -> Generate.
+#
+# See PUBLISHING.md for the manual route and the release checklist.
+
+name: Publish extension
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Actually publish (otherwise only build the .vsix)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write        # attach the .vsix to the release
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    # Declared on the JOB, not on the steps: a step's own `env` is not visible
+    # to that step's `if`, so a per-step declaration would make every guard
+    # below read an empty string and silently skip publishing.
+    env:
+      VSCE_PAT: ${{ secrets.VSCE_PAT }}
+      OVSX_PAT: ${{ secrets.OVSX_PAT }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+
+      # Explicit, so a red cross points at the test rather than at packaging.
+      # `vsce package` runs them again through `vscode:prepublish`, which is
+      # what protects a manual publish; the few seconds are worth the clarity.
+      - name: Test (unit, contributions, grammar)
+        run: npm test
+
+      # A tag that disagrees with package.json publishes the wrong version,
+      # and a published version number cannot be reused.
+      - name: Check the tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "$pkg" ]; then
+            echo "::error::tag $GITHUB_REF_NAME says $tag, package.json says $pkg"
+            exit 1
+          fi
+          echo "version $pkg"
+
+      - name: Package
+        run: |
+          npx --yes @vscode/vsce package --no-dependencies --out extension.vsix
+          npx --yes @vscode/vsce ls --no-dependencies > packaged-files.txt
+          echo "--- files in the .vsix (node_modules aside) ---"
+          grep -v '^node_modules/' packaged-files.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension-vsix
+          path: |
+            extension.vsix
+            packaged-files.txt
+
+      # A release where one marketplace succeeds and the other fails must be
+      # RESUMABLE: re-running must not stumble on the half already done. So
+      # each marketplace is asked what it already has, and skips itself if it
+      # holds this version. Skipping is announced, never silent.
+      #
+      # Answers go through FILES, not pipes: `npx --yes` prints installation
+      # noise the first time, and a pipe straight into a JSON parser turns
+      # that into "I know nothing", which reads as "publish again".
+      - name: Ask each marketplace what it already has
+        id: state
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          ns="$(node -p "require('./package.json').publisher")"
+          name="$(node -p "require('./package.json').name")"
+          npx --yes @vscode/vsce show "$ns.$name" --json > /tmp/vsce.json 2>/dev/null || true
+          curl -sf "https://open-vsx.org/api/$ns/$name" -o /tmp/ovsx.json || true
+          read_version() {
+            node -e "try{const d=JSON.parse(require('fs').readFileSync('$1','utf8'));
+                       process.stdout.write(String($2||''))}catch(e){}" 2>/dev/null
+          }
+          vsce_live="$(read_version /tmp/vsce.json 'd.versions[0].version')"
+          ovsx_live="$(read_version /tmp/ovsx.json 'd.version')"
+          echo "vsce_done=$([ "$vsce_live" = "$version" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "ovsx_done=$([ "$ovsx_live" = "$version" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "publishing $version — marketplace has '${vsce_live:-nothing}', open vsx has '${ovsx_live:-nothing}'"
+
+      # `!cancelled()` on both: one marketplace refusing must not stop the
+      # other from being tried. A step that fails still fails the job.
+      - name: Publish to the Visual Studio Marketplace
+        if: >
+          ${{ !cancelled() && env.VSCE_PAT != '' &&
+          steps.state.outputs.vsce_done == 'false' &&
+          (startsWith(github.ref, 'refs/tags/v') || inputs.publish) }}
+        run: npx --yes @vscode/vsce publish --packagePath extension.vsix
+
+      # Open VSX needs the namespace to exist before a first publish, and
+      # creating it is a one-off that answers "already exists" ever after.
+      - name: Publish to Open VSX
+        if: >
+          ${{ !cancelled() && env.OVSX_PAT != '' &&
+          steps.state.outputs.ovsx_done == 'false' &&
+          (startsWith(github.ref, 'refs/tags/v') || inputs.publish) }}
+        run: |
+          npx --yes ovsx create-namespace "$(node -p "require('./package.json').publisher")" \
+            || echo "namespace already exists"
+          npx --yes ovsx publish extension.vsix
+
+      # Runs even if a marketplace failed: the artefact is worth keeping, and
+      # a half-done release is exactly when one wants the .vsix at hand.
+      - name: Attach the .vsix to the release
+        if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+            --notes "See CHANGELOG.md." --verify-tag || true
+          gh release upload "$GITHUB_REF_NAME" extension.vsix --clobber

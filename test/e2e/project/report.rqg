@@ -1,0 +1,8 @@
+PREFIX iter: <http://w3id.org/sparql-generate/iter/>
+
+TEMPLATE {
+  "Hello {?name}!"
+  ; separator = "\n"
+}
+SOURCE <http://example.org/people.json> AS ?source
+ITERATOR iter:JSONPath(?source, "$[*]", "$.name") AS ?person ?name
