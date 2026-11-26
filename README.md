@@ -10,7 +10,7 @@ the former Sublime Text package.
 
 - **Highlighting** of SPARQL-Generate v2: the SPARQL 1.1 base, the
   `GENERATE`, `TEMPLATE`, `PERFORM` and `FUNCTION` forms, `ITERATOR`,
-  `SOURCE … ACCEPT`, `BOX`, `FORMAT`, `GROUP`, `LIST`, the expression nodes
+  `SOURCE … ACCEPT`, `BOX`, `FORMAT`, `GROUP`, `LIST`, `RAISE`, the expression nodes
   `?{ … }`, and the expressions embedded in IRIs and strings
   (`<http://example.org/{?id}>`, `"Hello {?name}"`), highlighted as SPARQL
   inside. The grammar comes from
@@ -27,9 +27,21 @@ the former Sublime Text package.
 - **Diagnostics**: a syntax error is shown at the line and column the parser
   reports. **Check Syntax** (CodeLens, context menu, or on save with
   `sparqlGenerate.checkSyntaxOnSave`) parses without running.
+- **RAISE errors** (SPARQL-Generate 2.6.0): when a
+  `RAISE(message, value, …)` expression stops the run, the notification and
+  a diagnostic at that `RAISE` give its message and values
+  (`RAISE, line 11: Not allowed — "bob"`), and **Go to RAISE** jumps there.
+  Another failure of the engine shows the error it reported, not only its
+  exit status.
+- **Named graphs written to files** (SPARQL-Generate 2.6.0):
+  with `sparqlGenerate.graphsToFiles`, `GRAPH <out/people.ttl> { … }` writes
+  the file `out/people.ttl` next to the query (`--graphs-to-files`);
+  `sparqlGenerate.targets` names a JSON description of the target files
+  (format, compression, encoding: `--targets`).
 - **The engine is downloaded on first use**: the command-line JAR of the
   latest [release](https://github.com/sparql-generate/sparql-generate/releases),
-  about 30 MB, kept in the extension's storage. Or point
+  about 30 MB, kept in the extension's storage. An engine downloaded before
+  2.6.0 prompts once to download the latest release. Or point
   `sparqlGenerate.java.jar` to your own build.
 - **Java is found for you**: the extension reads from the engine JAR which
   Java it needs, and takes the first suitable one among `JAVA_HOME`, the
@@ -38,7 +50,8 @@ the former Sublime Text package.
   so, names what it found, and points to `sparqlGenerate.java.path`.
 - **Snippets** for the common forms: `generate-json`, `generate-csv`,
   `template`, `template-before-after`, `iterator`, `source`, `function`,
-  `select-named`, `box`, `format`, `group-template`, `prefixes`…
+  `select-named`, `box`, `format`, `group-template`, `prefixes`, `raise`,
+  `bind-raise`…
 - **Open the Project Configuration**: opens (or creates)
   `sparql-generate-conf.json` next to the query.
 
@@ -84,6 +97,8 @@ unless the configuration sets its own (`loglevel`).
 | `sparqlGenerate.java.path` | *(empty)* | a `java` executable or a JDK home; empty = found automatically |
 | `sparqlGenerate.python.command` | `sparql-generate-py` | the pysparql-generate command |
 | `sparqlGenerate.logLevel` | `WARN` | `-l` of the engine |
+| `sparqlGenerate.graphsToFiles` | `false` | `--graphs-to-files`: the named graphs that name RDF files are written to them (engine 2.6.0+) |
+| `sparqlGenerate.targets` | *(empty)* | `--targets`: a JSON description of the target files, relative to the query (engine 2.6.0+) |
 | `sparqlGenerate.extraArguments` | `[]` | more arguments, e.g. `["-Bname=\"Alice\""]` |
 | `sparqlGenerate.saveBeforeRun` | `true` | save the query before running it |
 | `sparqlGenerate.checkSyntaxOnSave` | `false` | check the syntax on each save |

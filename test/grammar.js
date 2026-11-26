@@ -85,12 +85,14 @@ async function checkSmoke() {
     expect('LIST', 'keyword.control.sparql-generate');
     expect('WHERE', 'keyword.control.sparql');
     expect('iter:Split', 'support.function.library.sparql-generate');
+    expect('RAISE', 'support.function.builtin.sparql-generate');
+    expect('COALESCE', 'support.function.sparql');
     expect('?{', 'punctuation.section.embedded.begin.sparql-generate');
     expect('${', 'punctuation.section.embedded.begin.sparql-generate');
     expect('{', 'punctuation.section.embedded.begin.sparql-generate');
     expect('city/', 'entity.name.type.iriref.sparql-generate');
     expect('?population', 'constant.variable');
-    if (!failures) ok('smoke: keywords, library names, expression nodes and templates are scoped');
+    if (!failures) ok('smoke: keywords, RAISE, library names, expression nodes and templates are scoped');
 }
 
 (async () => {

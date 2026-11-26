@@ -1,0 +1,11 @@
+# RAISE (SPARQL-Generate 2.6.0): an error that only the data reveal. Bob
+# stops the execution, with a message and his id.
+PREFIX iter: <http://w3id.org/sparql-generate/iter/>
+PREFIX ex: <http://example.org/ns#>
+
+GENERATE {
+  <http://example.org/person/{?id}> ex:name ?checked .
+}
+SOURCE <http://example.org/people.json> AS ?source
+ITERATOR iter:JSONPath(?source, "$[*]", "$.id", "$.name") AS ?person ?id ?name
+BIND(IF(?id != "bob", ?name, RAISE("Not allowed", ?id)) AS ?checked)

@@ -111,8 +111,27 @@ export interface RunRequest {
     logLevel?: string;
     /** -x: check the syntax only */
     syntaxOnly?: boolean;
+    /** --graphs-to-files: the named graphs that name RDF files are written
+     *  to these files (Java engine 2.6.0 and later) */
+    graphsToFiles?: boolean;
+    /** --targets: a JSON file that describes the target files (absolute);
+     *  implies --graphs-to-files */
+    targets?: string;
     /** appended as they are */
     extraArgs?: string[];
+}
+
+/** The first release of the engine with RAISE, --graphs-to-files and
+ *  --targets: the release the extension recommends. */
+export const RECOMMENDED_ENGINE = '2.6.0';
+
+/** The options of a run that `version` of the engine does not have, as
+ *  they are written on the command line. An unknown version (a JAR without
+ *  Maven metadata) is trusted; a snapshot counts as the release it leads to. */
+export function unsupportedOptions(r: RunRequest, version: string | undefined): string[] {
+    const wanted = [r.graphsToFiles ? '--graphs-to-files' : '', r.targets ? '--targets' : ''].filter(Boolean);
+    if (!wanted.length || !version || !/^\d+\.\d+\.\d+/.test(version)) return [];
+    return compareVersions(version.replace(/-.*$/, ''), RECOMMENDED_ENGINE) >= 0 ? [] : wanted;
 }
 
 /** The Java command line: `java [-D…] -jar engine.jar -d DIR -q FILE …`. */
@@ -126,6 +145,8 @@ export function javaArgs(jar: string, log4jConfig: string, r: RunRequest, conf?:
     ];
     if (r.logLevel && !confSetsLogLevel(conf)) args.push('-l', r.logLevel);
     if (r.syntaxOnly) args.push('-x');
+    if (r.graphsToFiles && !r.syntaxOnly) args.push('--graphs-to-files');
+    if (r.targets && !r.syntaxOnly) args.push('--targets', r.targets);
     return args.concat(r.extraArgs || []);
 }
 
@@ -244,6 +265,221 @@ function problemMessage(first: string, rest: string[]): string {
         }
     }
     return msg;
+}
+
+// ------------------------------------------------------- engine errors, RAISE
+
+/** The message of the error the Java CLI reports before it exits with status
+ *  1: its last `ERROR SPARQLExtCli` line, in the log layout the extension
+ *  gives it (`15:03:03,294 ERROR SPARQLExtCli:199 - No email address for:
+ *  "Bob", 1`). Undefined when the log does not have one (log level OFF, an
+ *  older engine, pysparql-generate). */
+export function cliErrorMessage(stderr: string): string | undefined {
+    const lines = stderr.split(/\r?\n/);
+    for (let i = lines.length - 1; i >= 0; i--) {
+        const m = /\bERROR\s+SPARQLExtCli:\d+ - (.*)$/.exec(lines[i]);
+        if (m && m[1].trim()) return m[1].trim();
+    }
+    return undefined;
+}
+
+/** A `RAISE(message, value, ...)` call in the text of a query: where it
+ *  stands (0-based), and the source text of its arguments. */
+export interface RaiseCall {
+    line: number;
+    column: number;
+    args: string[];
+}
+
+/** The `RAISE` calls of a query, comments, strings and IRIs skipped, in
+ *  any case (`raise`, `Raise`), not a variable `?raise` nor a prefixed name
+ *  `ex:raise`. */
+export function raiseCalls(text: string): RaiseCall[] {
+    const calls: RaiseCall[] = [];
+    const n = text.length;
+    let i = 0;
+    let line = 0;
+    let lineStart = 0;
+    const skipString = (at: number): number => {
+        const c = text[at];
+        const q = text.startsWith(c + c + c, at) ? c + c + c : c;
+        let k = at + q.length;
+        while (k < n && !text.startsWith(q, k)) {
+            if (text[k] === '\\') k++;
+            k++;
+        }
+        return Math.min(n, k + q.length);
+    };
+    const skipIri = (at: number): number => {
+        const m = /^<[^<>"\s]*>/.exec(text.slice(at, at + 4096));
+        return m ? at + m[0].length : at;
+    };
+    const advance = (to: number) => {
+        for (let k = i; k < to; k++) if (text[k] === '\n') { line++; lineStart = k + 1; }
+        i = to;
+    };
+    while (i < n) {
+        const c = text[i];
+        if (c === '#') {
+            let k = i;
+            while (k < n && text[k] !== '\n') k++;
+            advance(k);
+            continue;
+        }
+        if (c === '"' || c === "'") { advance(skipString(i)); continue; }
+        if (c === '<') {
+            const k = skipIri(i);
+            if (k > i) { advance(k); continue; }
+        }
+        const w = /^[A-Za-z_][\w-]*/.exec(text.slice(i, i + 64));
+        if (w && (i === 0 || !/[\w?$:.\-]/.test(text[i - 1]))) {
+            const after = i + w[0].length;
+            const open = /^\s*\(/.exec(text.slice(after, after + 256));
+            if (w[0].toLowerCase() === 'raise' && text[after] !== ':' && open) {
+                const at = { line, column: i - lineStart };
+                // the arguments, split at the commas of depth 1
+                const args: string[] = [];
+                let depth = 0;
+                let start = after + open[0].length;
+                for (let k = start - 1; k < n; k++) {
+                    const ch = text[k];
+                    if (ch === '"' || ch === "'") { k = skipString(k) - 1; continue; }
+                    if (ch === '<') { const e = skipIri(k); if (e > k) { k = e - 1; continue; } }
+                    if (ch === '#') { while (k < n && text[k] !== '\n') k++; continue; }
+                    if (ch === '(' || ch === '{' || ch === '[') depth++;
+                    else if (ch === ')' || ch === '}' || ch === ']') {
+                        depth--;
+                        if (depth === 0) { args.push(text.slice(start, k).trim()); break; }
+                    } else if (ch === ',' && depth === 1) {
+                        args.push(text.slice(start, k).trim());
+                        start = k + 1;
+                    }
+                }
+                calls.push({ ...at, args: args.length === 1 && !args[0] ? [] : args });
+            }
+            advance(after);
+            continue;
+        }
+        advance(i + 1);
+    }
+    return calls;
+}
+
+/** A regular expression for the message a `RAISE` call writes, from its
+ *  first argument when it is a string literal: its embedded expressions
+ *  (`"row {?row} has no name"`) match anything. Undefined when the first
+ *  argument is not a string, or when nothing but expressions is left. */
+export function raiseMessagePattern(arg: string | undefined): RegExp | undefined {
+    if (!arg) return undefined;
+    const m = /^("""|'''|"|')([\s\S]*)\1(?:@[A-Za-z]+(?:-[A-Za-z0-9]+)*|\^\^\S+)?$/.exec(arg.trim());
+    if (!m) return undefined;
+    const body = m[2];
+    let out = '';
+    let literal = false;
+    for (let k = 0; k < body.length; k++) {
+        const c = body[k];
+        if (c === '\\' && k + 1 < body.length) {
+            const e = body[++k];
+            const ch = ({ t: '\t', n: '\n', r: '\r', b: '\b', f: '\f' } as Record<string, string>)[e] ?? e;
+            out += escapeRegExp(ch);
+            literal = literal || /\S/.test(ch);
+            continue;
+        }
+        if (c === '{') {
+            let depth = 1;
+            while (depth && ++k < body.length) {
+                if (body[k] === '{') depth++;
+                else if (body[k] === '}') depth--;
+            }
+            out += '[\\s\\S]*?';
+            continue;
+        }
+        out += escapeRegExp(c);
+        literal = literal || /\S/.test(c);
+    }
+    return literal ? new RegExp(`^${out}$`) : undefined;
+}
+
+function escapeRegExp(s: string): string {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** RDF terms as the engine writes the values of RAISE (N-Triples, numbers
+ *  and booleans abbreviated, `UNDEF` for a value that could not be
+ *  evaluated), separated by `, `: the terms, or undefined if `s` is not
+ *  such a list. */
+export function parseTerms(s: string): string[] | undefined {
+    const term = /"(?:[^"\\]|\\.)*"(?:@[A-Za-z]+(?:-[A-Za-z0-9]+)*|\^\^<[^<>\s]*>)?|<[^<>\s]*>|_:[^\s,]+|UNDEF|true|false|[+-]?(?:\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?)/y;
+    const out: string[] = [];
+    let i = 0;
+    while (i < s.length) {
+        term.lastIndex = i;
+        const m = term.exec(s);
+        if (!m) return undefined;
+        out.push(m[0]);
+        i += m[0].length;
+        if (i === s.length) break;
+        if (!s.startsWith(', ', i)) return undefined;
+        i += 2;
+    }
+    return out.length ? out : undefined;
+}
+
+/** `message: v1, v2` split into its message and values, with `count`
+ *  values when it is known (the arguments of the RAISE call, minus the
+ *  message), else as many as the end of the text holds. */
+export function splitRaised(text: string, count?: number): { message: string; values: string[] } {
+    if (count === 0) return { message: text, values: [] };
+    for (let i = text.indexOf(': '); i >= 0; i = text.indexOf(': ', i + 1)) {
+        const values = parseTerms(text.slice(i + 2));
+        if (values && (count === undefined || values.length === count)) {
+            return { message: text.slice(0, i), values };
+        }
+    }
+    return { message: text, values: [] };
+}
+
+/** The error of a RAISE expression that stopped the execution. */
+export interface Raised {
+    /** the message, the first argument of RAISE, evaluated */
+    message: string;
+    /** the values, the other arguments, in the syntax of N-Triples */
+    values: string[];
+    /** the RAISE call of the query, 0-based, when it is found there */
+    line?: number;
+    column?: number;
+}
+
+/** The RAISE error in the log of a failed run of the Java CLI, matched to
+ *  the RAISE call of the query that wrote it, or undefined when the run
+ *  failed for another reason. The CLI writes `message: v1, v2`; the call
+ *  whose message matches, or the only call when the log names a
+ *  RaiseException, tells how many values there are and where to point. */
+export function raisedError(stderr: string, query: string): Raised | undefined {
+    const text = cliErrorMessage(stderr);
+    if (!text) return undefined;
+    const calls = raiseCalls(query);
+    for (const call of calls) {
+        const re = raiseMessagePattern(call.args[0]);
+        if (!re) continue;
+        const count = Math.max(call.args.length - 1, 0);
+        const r = splitRaised(text, count);
+        if (re.test(r.message) && r.values.length === count) {
+            return { ...r, line: call.line, column: call.column };
+        }
+    }
+    if (!stderr.includes(`RaiseException: ${text}`)) return undefined;
+    // A RAISE whose message is computed, or one of a called named query.
+    if (calls.length === 1) {
+        const r = splitRaised(text, Math.max(calls[0].args.length - 1, 0));
+        return { ...r, line: calls[0].line, column: calls[0].column };
+    }
+    return splitRaised(text);
+}
+
+/** One line for the user: `No email address for — "Bob", 1`. */
+export function raisedText(r: Raised): string {
+    return r.values.length ? `${r.message} — ${r.values.join(', ')}` : r.message;
 }
 
 // --------------------------------------------------------------------- Java

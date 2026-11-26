@@ -235,5 +235,24 @@
 		"body": [
 			"LIST( ?${1:x} )"
 		]
+	},
+	"RAISE": {
+		"prefix": [
+			"raise"
+		],
+		"description": "RAISE(\"message\", ?value) — stop the execution with an error that carries a message and values (SPARQL-Generate 2.6.0)",
+		"body": [
+			"RAISE(\"${1:message}\", ${2:?value})"
+		]
+	},
+	"BIND … COALESCE … RAISE": {
+		"prefix": [
+			"bind-raise",
+			"raise-if-missing"
+		],
+		"description": "BIND(COALESCE(expr, RAISE(…)) AS ?var) — bind a value, or stop with an error when it cannot be computed (SPARQL-Generate 2.6.0)",
+		"body": [
+			"BIND(COALESCE(${1:IRI(?value)}, RAISE(\"${2:No value for}\", ${3:?id})) AS ${4:?var})"
+		]
 	}
 }

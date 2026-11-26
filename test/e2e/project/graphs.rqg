@@ -1,0 +1,14 @@
+# --graphs-to-files (SPARQL-Generate 2.6.0): the named graph <out/people.nt>
+# is written to the file out/people.nt next to this query; the default graph
+# stays in the output editor.
+PREFIX iter: <http://w3id.org/sparql-generate/iter/>
+PREFIX ex: <http://example.org/ns#>
+
+GENERATE {
+  ex:index ex:file "out/people.nt" .
+  GRAPH <out/people.nt> {
+    <http://example.org/person/{?id}> ex:name ?name .
+  }
+}
+SOURCE <http://example.org/people.json> AS ?source
+ITERATOR iter:JSONPath(?source, "$[*]", "$.id", "$.name") AS ?person ?id ?name

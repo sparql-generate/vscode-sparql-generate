@@ -131,6 +131,90 @@ check('problems: pysparql-generate', () => {
     assert.deepStrictEqual(p, [{ line: 3, column: 1, message: "expected a graph term but found '}'" }]);
 });
 
+// ------------------------------------------------- 2.6.0: options, RAISE
+
+check('Java command line: --graphs-to-files and --targets, not with -x', () => {
+    const r = { dir: '/q', queryFile: 'q.rqg', graphsToFiles: true, targets: '/q/targets.json' };
+    const args = E.javaArgs('j', 'l', r);
+    assert.deepStrictEqual(args.slice(-3), ['--graphs-to-files', '--targets', '/q/targets.json']);
+    const check = E.javaArgs('j', 'l', { ...r, syntaxOnly: true });
+    assert.ok(!check.includes('--graphs-to-files') && !check.includes('--targets'));
+    assert.ok(!E.javaArgs('j', 'l', { dir: '/q', queryFile: 'q.rqg' }).includes('--graphs-to-files'));
+});
+check('engine versions: --graphs-to-files and --targets need 2.6.0', () => {
+    const r = { dir: 'd', queryFile: 'q', graphsToFiles: true, targets: 't.json' };
+    assert.strictEqual(E.RECOMMENDED_ENGINE, '2.6.0');
+    assert.deepStrictEqual(E.unsupportedOptions(r, '2.5.0'), ['--graphs-to-files', '--targets']);
+    assert.deepStrictEqual(E.unsupportedOptions({ dir: 'd', queryFile: 'q', targets: 't' }, '2.4.1'), ['--targets']);
+    assert.deepStrictEqual(E.unsupportedOptions(r, '2.6.0'), []);
+    assert.deepStrictEqual(E.unsupportedOptions(r, '2.6.0-SNAPSHOT'), []);
+    assert.deepStrictEqual(E.unsupportedOptions(r, '2.10.0'), []);
+    assert.deepStrictEqual(E.unsupportedOptions(r, undefined), [], 'a JAR without version is trusted');
+    assert.deepStrictEqual(E.unsupportedOptions({ dir: 'd', queryFile: 'q' }, '2.1.0'), []);
+});
+
+/** The standard error of the CLI 2.6.0 when RAISE stops a CSV iterator: a
+ *  warning of iter:CSV with the trace, then the error of the CLI. */
+const RAISE_LOG = `15:03:03,286 WARN  ITER_CSV:165 - Exception while fetching or parsing CSV document
+com.univocity.parsers.common.TextParsingException: fr.mines_stetienne.ci.sparql_generate.engine.IteratorPlan$DownstreamException - fr.mines_stetienne.ci.sparql_generate.RaiseException: No email address for: "Bob", 1
+Internal state when error was thrown: line=5, column=0, record=3, charIndex=64, headers=[name, email]
+\tat com.univocity.parsers.common.AbstractParser.handleException(AbstractParser.java:395)
+Caused by: fr.mines_stetienne.ci.sparql_generate.RaiseException: No email address for: "Bob", 1
+\tat fr.mines_stetienne.ci.sparql_generate.RaiseException.of(RaiseException.java:83)
+15:03:03,294 ERROR SPARQLExtCli:199 - No email address for: "Bob", 1`;
+const RAISE_QUERY = `BASE <http://example.com/>
+PREFIX ex: <http://example.com/>
+# RAISE("not this one") in a comment
+GENERATE {
+  <person/{?name}> ex:email ?mbox ; ex:raise ?raise .
+} ITERATOR iter:CSV(<people.csv>, "name", "email") AS ?name ?email ?row
+  BIND(COALESCE(IRI(CONCAT("mailto:", ?email)), RAISE("No email address for", ?name, ?row)) AS ?mbox)
+  BIND(IF(?row < 100, ?row, raise("row {?row}: too many rows")) AS ?raise)`;
+
+check('RAISE: the calls of a query, comments, strings, variables and prefixed names aside', () => {
+    const calls = E.raiseCalls(RAISE_QUERY);
+    assert.deepStrictEqual(calls.map((c) => [c.line, c.column]), [[6, 48], [7, 28]]);
+    assert.deepStrictEqual(calls[0].args, ['"No email address for"', '?name', '?row']);
+    assert.deepStrictEqual(calls[1].args, ['"row {?row}: too many rows"']);
+    assert.deepStrictEqual(E.raiseCalls('SELECT * { BIND(Raise ( "a, (b)", STR(?x), <http://ex/a,b>) AS ?y) }')[0].args,
+        ['"a, (b)"', 'STR(?x)', '<http://ex/a,b>']);
+    assert.deepStrictEqual(E.raiseCalls('SELECT ?raise { ?s ex:raise "RAISE(1)" }'), []);
+});
+check('RAISE: the message pattern, embedded expressions match anything', () => {
+    assert.ok(E.raiseMessagePattern('"row {?row}: too many rows"').test('row 120: too many rows'));
+    assert.ok(E.raiseMessagePattern("'''a \\{literal\\} {STR(?x)}'''").test('a {literal} 42'));
+    assert.ok(!E.raiseMessagePattern('"No email address for"').test('No email address for: "Bob"'));
+    assert.strictEqual(E.raiseMessagePattern('"{?message}"'), undefined, 'nothing but an expression');
+    assert.strictEqual(E.raiseMessagePattern('?message'), undefined);
+});
+check('RAISE: the values, in the syntax of N-Triples', () => {
+    assert.deepStrictEqual(E.parseTerms('"Bob", 1'), ['"Bob"', '1']);
+    assert.deepStrictEqual(E.parseTerms('"a, b"@en, <http://ex/x>, UNDEF, -1.5e3, true, "1"^^<http://www.w3.org/2001/XMLSchema#date>, _:b0'),
+        ['"a, b"@en', '<http://ex/x>', 'UNDEF', '-1.5e3', 'true', '"1"^^<http://www.w3.org/2001/XMLSchema#date>', '_:b0']);
+    assert.strictEqual(E.parseTerms('too many rows'), undefined);
+    assert.deepStrictEqual(E.splitRaised('a: b: "x", 2', 2), { message: 'a: b', values: ['"x"', '2'] });
+    assert.deepStrictEqual(E.splitRaised('row 1: 2', 0), { message: 'row 1: 2', values: [] });
+    assert.deepStrictEqual(E.splitRaised('Missing: UNDEF'), { message: 'Missing', values: ['UNDEF'] });
+});
+check('RAISE: the error of the CLI, its message, values and call', () => {
+    assert.strictEqual(E.cliErrorMessage(RAISE_LOG), 'No email address for: "Bob", 1');
+    const r = E.raisedError(RAISE_LOG, RAISE_QUERY);
+    assert.deepStrictEqual(r, { message: 'No email address for', values: ['"Bob"', '1'], line: 6, column: 48 });
+    assert.strictEqual(E.raisedText(r), 'No email address for — "Bob", 1');
+    // the second call, its message computed, no value; no trace this time
+    const r2 = E.raisedError('10:00:00,000 ERROR SPARQLExtCli:199 - row 120: too many rows', RAISE_QUERY);
+    assert.deepStrictEqual(r2, { message: 'row 120: too many rows', values: [], line: 7, column: 28 });
+});
+check('RAISE: another error of the CLI is not one', () => {
+    const notFound = '10:00:00,000 ERROR SPARQLExtCli:205 - Document not found: <http://example.com/people.csv>';
+    assert.strictEqual(E.raisedError(notFound, RAISE_QUERY), undefined);
+    assert.strictEqual(E.cliErrorMessage(notFound), 'Document not found: <http://example.com/people.csv>');
+    assert.strictEqual(E.raisedError('no error line', RAISE_QUERY), undefined);
+    // a RAISE of a called named query: the trace says so, no call to point at
+    const called = 'Caused by: fr.mines_stetienne.ci.sparql_generate.RaiseException: Bad: 3\n10:00:00,000 ERROR SPARQLExtCli:199 - Bad: 3';
+    assert.deepStrictEqual(E.raisedError(called, 'GENERATE { } WHERE { }'), { message: 'Bad', values: ['3'] });
+});
+
 // ------------------------------------------------------------------- Java
 
 check('Java versions: java -version outputs', () => {
@@ -217,12 +301,50 @@ else {
         assert.ok(n >= 8, `only ${n} full-query snippets checked`);
         console.log(`       ${n} snippets parsed by ${path.basename(jar)} on ${java}`);
     });
+    const v26 = E.unsupportedOptions({ graphsToFiles: true }, J.engineVersion(jar)).length === 0;
+    if (!v26) skip(`RAISE and --graphs-to-files with the engine — ${J.engineVersion(jar)} is older than 2.6.0`);
+    else {
+        check('RAISE with the engine: the snippets parse, the error is read back', async () => {
+            const java = await javaForJar(jar);
+            if (!java) { skip('RAISE — no Java recent enough for the JAR'); return; }
+            const snippets = JSON.parse(fs.readFileSync(path.join(ROOT, 'snippets', 'sparql-generate.json'), 'utf8'));
+            const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-raise-'));
+            const query = 'PREFIX ex: <http://example.org/>\nGENERATE { ex:s ex:p ?var ; ex:q ?y . }\n' +
+                'BIND("http://example.org/a" AS ?value)\nBIND("a" AS ?id)\n' +
+                `${expand(snippets['BIND … COALESCE … RAISE'].body.join('\n'))}\n` +
+                `BIND(IF(?id = "a", ${expand(snippets.RAISE.body.join('\n')).replace('?value', '?id')}, 0) AS ?y)\n`;
+            fs.writeFileSync(path.join(dir, 'q.rqg'), query);
+            const log4j = path.join(ROOT, 'resources', 'log4j-stderr.properties');
+            const r = cp.spawnSync(java, E.javaArgs(jar, log4j, { dir, queryFile: 'q.rqg', logLevel: 'WARN' }),
+                { encoding: 'utf8', cwd: dir });
+            assert.strictEqual(r.status, 1, `${query}\n${r.stdout}\n${r.stderr}`);
+            const raised = E.raisedError(r.stderr, query);
+            assert.deepStrictEqual(raised, { message: 'message', values: ['"a"'], line: 5, column: 19 }, r.stderr);
+            fs.rmSync(dir, { recursive: true });
+        });
+        check('--graphs-to-files and --targets with the engine: the files are written', async () => {
+            const java = await javaForJar(jar);
+            if (!java) { skip('--graphs-to-files — no Java recent enough for the JAR'); return; }
+            const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sg-files-'));
+            fs.writeFileSync(path.join(dir, 'q.rqg'), 'PREFIX ex: <http://example.org/>\n' +
+                'GENERATE { ex:a ex:p 1 . GRAPH <out/people.nt> { ex:b ex:p 2 } GRAPH <dump> { ex:c ex:p 3 } } WHERE {}\n');
+            fs.writeFileSync(path.join(dir, 'targets.json'), JSON.stringify({ dump: { format: 'N-Triples' } }));
+            const log4j = path.join(ROOT, 'resources', 'log4j-stderr.properties');
+            const r = cp.spawnSync(java, E.javaArgs(jar, log4j, { dir, queryFile: 'q.rqg', logLevel: 'WARN',
+                graphsToFiles: true, targets: path.join(dir, 'targets.json') }), { encoding: 'utf8', cwd: dir });
+            assert.strictEqual(r.status, 0, r.stderr);
+            assert.ok(/ex:a/.test(r.stdout) && !/ex:b|example\.org\/b/.test(r.stdout), r.stdout);
+            assert.ok(/<http:\/\/example\.org\/b>/.test(fs.readFileSync(path.join(dir, 'out', 'people.nt'), 'utf8')));
+            assert.ok(/<http:\/\/example\.org\/c>/.test(fs.readFileSync(path.join(dir, 'dump'), 'utf8')));
+            fs.rmSync(dir, { recursive: true });
+        });
+    }
 }
 
 /** Snippets that are pieces of a query, not queries: not parsed alone. */
 const FRAGMENTS = new Set(['Prefixes of the SPARQL-Generate libraries', 'Sub-GENERATE',
     'Call a named GENERATE query', 'BOX', 'FORMAT', 'GROUP', 'ITERATOR', 'SOURCE', 'SOURCE … ACCEPT',
-    'Expression node', 'LIST']);
+    'Expression node', 'LIST', 'RAISE', 'BIND … COALESCE … RAISE']);
 
 async function javaForJar(j) {
     const v = J.cliClassVersion(j);

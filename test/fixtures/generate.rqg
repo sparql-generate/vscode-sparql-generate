@@ -35,6 +35,7 @@ SOURCE <http://example.org/data.json> ACCEPT <http://www.iana.org/assignments/me
 SOURCE ?url ACCEPT ?type AS ?page
 ITERATOR iter:JSONPath(?source, "$.cities[*]", "$.name", "$.code") AS ?city ?name ?code
 BIND (fun:JSONPath(?city, "$.area") AS ?area)
+BIND (COALESCE(?area, RAISE("No area for {?name}", ?city)) AS ?surface)
 WHERE {
   ?city ex:population ?population .
   FILTER(?population > 10 && regex(?name, "^A"))

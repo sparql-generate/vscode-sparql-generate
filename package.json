@@ -5,7 +5,7 @@
 	"license": "Apache-2.0",
 	"publisher": "MaximeLefrancois",
 	"author": "Maxime Lefrançois",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"preview": true,
 	"repository": {
 		"type": "git",
@@ -189,7 +189,7 @@
 					"default": "latest",
 					"pattern": "^(latest|\\d+\\.\\d+\\.\\d+)$",
 					"scope": "machine-overridable",
-					"markdownDescription": "The release of the engine to download when `#sparqlGenerate.java.jar#` is empty: `latest`, or a version such as `2.1.0`. With `latest`, the newest JAR already downloaded is used; run **SPARQL-Generate: Download the Java Engine** to fetch a newer release."
+					"markdownDescription": "The release of the engine to download when `#sparqlGenerate.java.jar#` is empty: `latest`, or a version such as `2.6.0`. With `latest`, the newest JAR already downloaded is used, and a JAR older than 2.6.0 (the release of `RAISE` and `--graphs-to-files`) prompts once to download the latest release; run **SPARQL-Generate: Download the Java Engine** to fetch a newer release at any time."
 				},
 				"sparqlGenerate.java.path": {
 					"type": "string",
@@ -216,6 +216,18 @@
 					"default": "WARN",
 					"scope": "resource",
 					"markdownDescription": "Log level of the engine (`-l`), shown in the **SPARQL-Generate** output channel. Not passed when `sparql-generate-conf.json` sets its own level (`loglevel` or `log`). DEBUG and TRACE are very verbose: not for timing a query."
+				},
+				"sparqlGenerate.graphsToFiles": {
+					"type": "boolean",
+					"default": false,
+					"scope": "resource",
+					"markdownDescription": "Write the named graphs whose IRI is a relative path to an RDF file to that file (`--graphs-to-files`, SPARQL-Generate 2.6.0 and later): `GRAPH <out/people.ttl> { … }` writes `out/people.ttl` next to the query (or in the folder of a `file:` base); the format and the compression come from the extension (`.nq`, `.ttl`, `.jsonld`, `.nt.gz`…). The other graphs stay in the output editor. Java engine only. `graphsToFiles` in `sparql-generate-conf.json` does the same."
+				},
+				"sparqlGenerate.targets": {
+					"type": "string",
+					"default": "",
+					"scope": "resource",
+					"markdownDescription": "A JSON file that describes the target files of `#sparqlGenerate.graphsToFiles#` — format, compression, character encoding — for each path (`--targets`, SPARQL-Generate 2.6.0 and later; implies `--graphs-to-files`): `{ \"out/people\": { \"format\": \"Turtle\", \"compression\": \"gzip\" } }`. Relative to the directory of the query; `${workspaceFolder}` and `~` are expanded. **Empty** = none. Java engine only."
 				},
 				"sparqlGenerate.extraArguments": {
 					"type": "array",

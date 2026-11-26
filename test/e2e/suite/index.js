@@ -53,13 +53,16 @@ exports.run = async function run() {
         assert.strictEqual(lenses[0].range.start.line, 6);
     });
 
+    let engine = '';
     await test('the engine: a local JAR, or the latest GitHub release downloaded', async () => {
         if (process.env.SPARQL_GENERATE_JAR) {
+            engine = process.env.SPARQL_GENERATE_JAR;
             await config().update('java.jar', process.env.SPARQL_GENERATE_JAR, vscode.ConfigurationTarget.Global);
             console.log(`       engine: ${process.env.SPARQL_GENERATE_JAR}`);
             return;
         }
         const jar = await vscode.commands.executeCommand('sparqlGenerate.downloadEngine');
+        engine = jar;
         assert.ok(jar && fs.existsSync(jar), `no JAR downloaded: ${jar}`);
         assert.ok(fs.statSync(jar).size > 10e6, 'the JAR is too small to be the CLI JAR');
         assert.ok(jar.startsWith(process.env.SG_E2E_GLOBAL_STORAGE), `${jar} not in the global storage`);
@@ -113,6 +116,45 @@ exports.run = async function run() {
         const r2 = await vscode.commands.executeCommand('sparqlGenerate.checkSyntax', bad.uri);
         assert.strictEqual(r2.problems.length, 1);
         assert.strictEqual(r2.problems[0].line, 4);
+    });
+
+    // RAISE and --graphs-to-files: SPARQL-Generate 2.6.0 and later
+    const J = require(path.join(ext.extensionPath, 'out', 'jar.js'));
+    const E = require(path.join(ext.extensionPath, 'out', 'engine.js'));
+    const engine26 = () => engine && E.unsupportedOptions({ graphsToFiles: true }, J.engineVersion(engine)).length === 0;
+
+    await test('Run Query: a RAISE stops the run, its message and values at the RAISE', async () => {
+        if (!engine26()) return skip(`RAISE — the engine ${engine && J.engineVersion(engine)} is older than 2.6.0`);
+        const doc = await open('raise.rqg');
+        const r = await vscode.commands.executeCommand('sparqlGenerate.runQuery', doc.uri);
+        assert.strictEqual(r.code, 1, r.stderr);
+        assert.deepStrictEqual(r.raised, { message: 'Not allowed', values: ['"bob"'], line: 10, column: 29 }, r.stderr);
+        const diags = vscode.languages.getDiagnostics(doc.uri);
+        assert.strictEqual(diags.length, 1, JSON.stringify(diags));
+        assert.strictEqual(diags[0].range.start.line, 10);
+        assert.strictEqual(diags[0].range.start.character, 29);
+        assert.strictEqual(diags[0].message, 'RAISE: Not allowed — "bob"');
+        assert.strictEqual(api.lastError(), 'RAISE, line 11: Not allowed — "bob"');
+        console.log(`       error shown: ${api.lastError()}`);
+    });
+
+    await test('Run Query: sparqlGenerate.graphsToFiles writes the named graphs to their files', async () => {
+        if (!engine26()) return skip(`--graphs-to-files — the engine ${engine && J.engineVersion(engine)} is older than 2.6.0`);
+        await config().update('graphsToFiles', true, vscode.ConfigurationTarget.Global);
+        try {
+            const doc = await open('graphs.rqg');
+            const r = await vscode.commands.executeCommand('sparqlGenerate.runQuery', doc.uri);
+            assert.strictEqual(r.code, 0, r.stderr);
+            const file = path.join(PROJECT, 'out', 'people.nt');
+            assert.ok(fs.existsSync(file), `${file} not written`);
+            const nt = fs.readFileSync(file, 'utf8');
+            assert.ok(/<http:\/\/example\.org\/person\/alice> <http:\/\/example\.org\/ns#name> "Alice"/.test(nt), nt);
+            const text = api.outputText(r.output);
+            assert.ok(/out\/people\.nt/.test(text) && !/person\/alice/.test(text), text);
+            console.log(`       ${file}: ${nt.trim().split('\n').length} triples`);
+        } finally {
+            await config().update('graphsToFiles', undefined, vscode.ConfigurationTarget.Global);
+        }
     });
 
     await test('Java older than the engine needs: a clear error, no run', async () => {

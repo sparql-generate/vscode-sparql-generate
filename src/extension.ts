@@ -8,7 +8,8 @@
  * the directory are honoured by the engine itself. The standard output (the
  * result) streams into a new read-only editor; the log (standard error) into
  * the "SPARQL-Generate" output channel; a syntax error becomes a diagnostic
- * at the line and column the parser reports.
+ * at the line and column the parser reports, and so does the error of a
+ * RAISE expression, at the RAISE that wrote it, with its message and values.
  */
 import * as cp from 'child_process';
 import * as fs from 'fs';
@@ -120,7 +121,10 @@ async function engineJar(): Promise<string> {
     const dir = enginesDir();
     const wanted = (cfg().get<string>('java.engineVersion') || 'latest').trim();
     const local = R.localEngines(dir);
-    if (wanted === 'latest' && local.length) return local[0].path;
+    if (wanted === 'latest' && local.length) {
+        if (E.compareVersions(local[0].version, E.RECOMMENDED_ENGINE) < 0) offerUpgrade(local[0].version);
+        return local[0].path;
+    }
     const exact = local.find((e) => e.version === wanted);
     if (exact) return exact.path;
     const answer = await vscode.window.showInformationMessage(
@@ -132,6 +136,28 @@ async function engineJar(): Promise<string> {
     }
     if (answer !== 'Download') throw new UserError('No SPARQL-Generate engine: the download was declined.');
     return downloadEngine(wanted);
+}
+
+/** The newest engine downloaded is older than the one the extension knows
+ *  (RAISE, --graphs-to-files: 2.6.0): offer the latest release, once per
+ *  version, without holding the run. */
+function offerUpgrade(version: string): void {
+    const key = 'sparqlGenerate.upgradeDeclined';
+    if (extensionContext.globalState.get<string>(key) === version) return;
+    vscode.window.showInformationMessage(
+        `The SPARQL-Generate engine downloaded is ${version}. Release ${E.RECOMMENDED_ENGINE} and later add RAISE and the graphs written to files (--graphs-to-files). Download the latest release?`,
+        'Download', 'Not Now').then(async (pick) => {
+        if (pick === 'Download') {
+            try {
+                const jar = await downloadEngine('latest');
+                vscode.window.showInformationMessage(`SPARQL-Generate engine ready: ${path.basename(jar)}. It runs the next query.`);
+            } catch (e) {
+                vscode.window.showErrorMessage((e as Error).message);
+            }
+        } else if (pick === 'Not Now') {
+            await extensionContext.globalState.update(key, version);
+        }
+    });
 }
 
 function enginesDir(): string {
@@ -203,9 +229,20 @@ async function commandFor(req: E.RunRequest, conf?: E.ProjectConf): Promise<Comm
     const backend = cfg().get<E.Backend>('backend') || 'java';
     if (backend === 'python') {
         const exe = resolveVariables((cfg().get<string>('python.command') || 'sparql-generate-py').trim());
+        if (req.graphsToFiles || req.targets) {
+            channel.appendLine('[warning] sparqlGenerate.graphsToFiles and sparqlGenerate.targets are options of the Java engine: not passed to pysparql-generate');
+            req = { ...req, graphsToFiles: false, targets: undefined };
+        }
         return { exe, args: E.pythonArgs(req, conf), engine: 'pysparql-generate' };
     }
     const jar = await engineJar();
+    const missing = E.unsupportedOptions(req, engineVersion(jar));
+    if (missing.length) {
+        throw new UserError(`${missing.join(' and ')} need${missing.length > 1 ? '' : 's'} SPARQL-Generate ${E.RECOMMENDED_ENGINE} or later; the engine is ${engineVersion(jar)} (${jar}). ` +
+            'Run "SPARQL-Generate: Download the Java Engine" with sparqlGenerate.java.engineVersion set to latest, or turn off sparqlGenerate.graphsToFiles and sparqlGenerate.targets.',
+        [{ title: 'Download the Latest Engine', run: () => vscode.commands.executeCommand('sparqlGenerate.downloadEngine', 'latest') },
+            openSettings('sparqlGenerate.graphsToFiles')]);
+    }
     const { java, version } = await javaFor(jar);
     const log4j = extensionContext.asAbsolutePath(path.join('resources', 'log4j-stderr.properties'));
     return {
@@ -269,6 +306,8 @@ interface RunResult {
     stderr: string;
     output?: vscode.Uri;
     problems: E.Problem[];
+    /** the error of a RAISE expression that stopped the run */
+    raised?: E.Raised;
 }
 
 async function runOrThrow(doc: vscode.TextDocument, syntaxOnly: boolean): Promise<RunResult> {
@@ -284,6 +323,8 @@ async function runOrThrow(doc: vscode.TextDocument, syntaxOnly: boolean): Promis
         queryFile: path.basename(file),
         logLevel: cfg().get<string>('logLevel') || 'WARN',
         syntaxOnly,
+        graphsToFiles: cfg().get<boolean>('graphsToFiles', false),
+        targets: targetsFile(dir),
         extraArgs: cfg().get<string[]>('extraArguments') || [],
     };
     const command = await commandFor(req, conf);
@@ -350,7 +391,8 @@ async function runOrThrow(doc: vscode.TextDocument, syntaxOnly: boolean): Promis
 
     // Positioned errors: in the log, and in the standard output of `-x`.
     const problems = E.parseProblems(`${stderr}\n${syntaxOnly || code ? stdout : ''}`);
-    publishProblems(doc, problems);
+    const raised = code && backend === 'java' && !syntaxOnly ? E.raisedError(stderr, doc.getText()) : undefined;
+    publishProblems(doc, problems, raised);
 
     if (code === -1 && /ENOENT/.test(stderr)) {
         throw new UserError(backend === 'python'
@@ -369,10 +411,29 @@ async function runOrThrow(doc: vscode.TextDocument, syntaxOnly: boolean): Promis
         } else {
             vscode.window.setStatusBarMessage(`$(check) ${path.basename(file)}: syntax OK`, 5000);
         }
+    } else if (raised) {
+        // RAISE(message, value...): an error of the data, not of the engine
+        const where = raised.line !== undefined ? `, line ${raised.line + 1}` : '';
+        lastError = `RAISE${where}: ${E.raisedText(raised)}`;
+        channel.appendLine(`[raise] ${raised.message}`);
+        raised.values.forEach((v, k) => channel.appendLine(`[raise]   value ${k + 1}: ${v}`));
+        const actions = raised.line !== undefined ? ['Go to RAISE', 'Show Log'] : ['Show Log'];
+        vscode.window.showErrorMessage(`${path.basename(file)}: RAISE${where}: ${E.raisedText(raised)}`, ...actions)
+            .then((pick) => {
+                if (pick === 'Show Log') channel.show(true);
+                else if (pick === 'Go to RAISE' && raised.line !== undefined) {
+                    const pos = new vscode.Position(raised.line, raised.column || 0);
+                    vscode.window.showTextDocument(doc, { selection: new vscode.Range(pos, pos.translate(0, 5)) });
+                }
+            });
     } else if (code !== 0) {
-        const where = problems[0] ? ` — line ${problems[0].line}: ${problems[0].message}` : '';
-        vscode.window.showErrorMessage(`The query failed (exit ${code})${where}`, 'Show Log')
+        const cause = backend === 'java' ? E.cliErrorMessage(stderr) : undefined;
+        const where = problems[0] ? ` — line ${problems[0].line}: ${problems[0].message}` : cause ? `: ${cause}` : '';
+        lastError = `The query failed (exit ${code})${where}`;
+        vscode.window.showErrorMessage(lastError, 'Show Log')
             .then((pick) => { if (pick === 'Show Log') channel.show(true); });
+    } else if (!output && backend === 'java' && (req.graphsToFiles || req.targets)) {
+        vscode.window.showInformationMessage(`${path.basename(file)}: nothing on the standard output; the named graphs that name files were written to them (--graphs-to-files, see the log).`);
     } else if (!output) {
         const target = typeof conf?.output === 'string' ? path.resolve(dir, conf.output) : undefined;
         if (target && fs.existsSync(target)) {
@@ -386,7 +447,20 @@ async function runOrThrow(doc: vscode.TextDocument, syntaxOnly: boolean): Promis
     if (/\b(ERROR|WARN)\b/.test(stderr) && code === 0 && !syntaxOnly) {
         vscode.window.setStatusBarMessage('$(warning) SPARQL-Generate: warnings in the log', 8000);
     }
-    return { code, stdout, stderr, output, problems };
+    return { code, stdout, stderr, output, problems, raised };
+}
+
+/** The description of the target files (sparqlGenerate.targets), resolved
+ *  against the directory of the query, or undefined. */
+function targetsFile(dir: string): string | undefined {
+    const value = (cfg().get<string>('targets') || '').trim();
+    if (!value) return undefined;
+    const file = path.resolve(dir, resolveVariables(value));
+    if (!fs.existsSync(file)) {
+        throw new UserError(`The description of the target files set in sparqlGenerate.targets does not exist: ${file}`,
+            [openSettings('sparqlGenerate.targets')]);
+    }
+    return file;
 }
 
 function quote(s: string): string {
@@ -408,7 +482,7 @@ async function firstKnownLanguage(candidates: string[]): Promise<string> {
     return candidates.find((c) => known.includes(c)) || 'plaintext';
 }
 
-function publishProblems(doc: vscode.TextDocument, problems: E.Problem[]): void {
+function publishProblems(doc: vscode.TextDocument, problems: E.Problem[], raised?: E.Raised): void {
     const diags = problems.map((p) => {
         const line = Math.min(Math.max(p.line - 1, 0), Math.max(doc.lineCount - 1, 0));
         const text = doc.lineAt(line).text;
@@ -420,6 +494,13 @@ function publishProblems(doc: vscode.TextDocument, problems: E.Problem[]): void 
         d.source = 'sparql-generate';
         return d;
     });
+    if (raised && raised.line !== undefined && raised.line < doc.lineCount) {
+        const start = new vscode.Position(raised.line, raised.column || 0);
+        const d = new vscode.Diagnostic(new vscode.Range(start, start.translate(0, 5)),
+            `RAISE: ${E.raisedText(raised)}`, vscode.DiagnosticSeverity.Error);
+        d.source = 'sparql-generate';
+        diags.push(d);
+    }
     diagnostics.set(doc.uri, diags);
 }
 
@@ -465,9 +546,9 @@ export function activate(context: vscode.ExtensionContext) {
             for (const child of running.values()) child.kill();
             channel.appendLine('[run] stopped');
         }),
-        vscode.commands.registerCommand('sparqlGenerate.downloadEngine', async () => {
+        vscode.commands.registerCommand('sparqlGenerate.downloadEngine', async (wanted?: string) => {
             try {
-                const version = (cfg().get<string>('java.engineVersion') || 'latest').trim();
+                const version = typeof wanted === 'string' ? wanted : (cfg().get<string>('java.engineVersion') || 'latest').trim();
                 const jar = await downloadEngine(version);
                 vscode.window.showInformationMessage(`SPARQL-Generate engine ready: ${path.basename(jar)}`);
                 return jar;
