@@ -84,7 +84,7 @@ jobs:
           echo "--- files in the .vsix (node_modules aside) ---"
           grep -v '^node_modules/' packaged-files.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: extension-vsix
           path: |
