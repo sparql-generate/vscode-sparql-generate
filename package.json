@@ -272,7 +272,7 @@
 		"vscode:prepublish": "npm run compile && node test/unit.js && node test/contributes.js && node test/grammar.js"
 	},
 	"devDependencies": {
-		"@types/node": "^20.0.0",
+		"@types/node": "^26.6.12",
 		"@types/vscode": "~1.75.0",
 		"@vscode/test-electron": "^2.4.1",
 		"typescript": "^5.4.0",
