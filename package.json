@@ -273,10 +273,10 @@
 	},
 	"devDependencies": {
 		"@types/node": "^20.0.0",
-		"@types/vscode": "~1.75.0",
+		"@types/vscode": "~1.150.0",
 		"@vscode/test-electron": "^2.4.1",
 		"typescript": "^5.4.0",
 		"vscode-oniguruma": "^2.0.1",
-		"vscode-textmate": "^9.2.0"
+		"vscode-textmate": "^9.4.1"
 	}
 }
