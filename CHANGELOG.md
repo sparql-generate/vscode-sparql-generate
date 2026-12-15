@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The extension has an icon: the SPARQL-Generate tornado.
+
 ## 0.2.0 — 2026-11-26
 
 For SPARQL-Generate 2.6.0.

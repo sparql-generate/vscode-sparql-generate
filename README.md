@@ -1,3 +1,5 @@
+<img src="resources/icon.png" alt="SPARQL-Generate" width="128" align="right">
+
 # SPARQL-Generate for VS Code
 
 [SPARQL-Generate](https://ci.mines-stetienne.fr/sparql-generate/) extends
